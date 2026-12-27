@@ -1,0 +1,372 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#152238">
+<title>My Journal</title>
+<meta name="claude:search" content="A private daily journal. Write or record an entry, which is dated automatically and kept in a list, newest first. Warm paper look with serif type.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;--bg:#152238;--card:#1c2e4a;--ink:#eef2fa;--mute:#a9b6cf;--line:#35507a;--acc:#a9c4f0;--on:#152238;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Georgia,serif}
+main{max-width:620px;margin:0 auto;padding:28px 18px 60px}
+h1{font-weight:400;font-size:2rem;margin:0 0 20px}
+.day{background:#203354}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:16px}
+h2{font-size:1.1rem;color:var(--acc);margin:0;font-weight:400}
+small{color:var(--mute);display:block;margin-bottom:10px}
+textarea{width:100%;min-height:150px;border:0;border-top:1px solid var(--line);background:transparent;color:inherit;font:inherit;resize:vertical;padding:12px 0}
+button{font:inherit;font-size:.95rem;border:1px solid var(--line);background:#23395d;color:inherit;border-radius:99px;padding:7px 16px;cursor:pointer}
+button.main{background:var(--acc);border-color:var(--acc);color:var(--on)}
+button:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+audio{width:100%;margin:8px 0}
+p.text{white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 12px}
+.tabs{display:flex;gap:8px;margin-bottom:16px}.tabs .on{background:var(--acc);color:var(--on)}
+[hidden]{display:none!important}
+.top{display:flex;justify-content:space-between;align-items:start;gap:10px}
+.pick{flex:none}
+.shot{width:100%;max-height:220px;object-fit:cover;border-radius:10px;margin:0 0 10px}
+.cover{display:block;width:100%;padding:0;border:0;border-radius:10px;position:relative;overflow:hidden;aspect-ratio:4/3;margin-bottom:10px}
+.cover img,.day img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cover span{position:absolute;left:0;right:0;bottom:0;padding:30px 14px 10px;text-align:left;color:#fff;background:linear-gradient(transparent,#000b);font-size:1.1rem}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}
+.day{position:relative;overflow:hidden;aspect-ratio:1;padding:0;border-radius:8px}
+.day.has{border:2px solid var(--acc);font-weight:700}
+.day b{position:relative}
+.day img+b{color:#fff;text-shadow:0 0 4px #000,0 0 2px #000}
+.day.sel{outline:3px solid var(--ink)}
+.bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+input[type=text],input[type=search]{width:100%;font:inherit;font-size:1rem;color:inherit;background:#192841;border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:10px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chips button{font-size:.85rem;padding:3px 11px}.chips .on{background:var(--acc);color:var(--on)}
+#status{color:var(--mute);font-size:.9rem;min-height:1.6em}
+</style>
+<main>
+<h1>My Journal</h1>
+<nav class="tabs"><button id="t-home" class="on">Home</button><button id="t-cal">Calendar</button><button id="t-notes">Notes</button></nav>
+<div id="home">
+<section class="card" id="composer">
+<div class="top"><div><h2 id="today"></h2><small id="kind">New entry</small></div><button id="addpic" class="pick">＋ Photo</button></div>
+<input type="file" id="file" accept="image/*" hidden>
+<textarea id="text" placeholder="How was today?" aria-label="Journal entry"></textarea>
+<div id="preview"></div>
+<input type="text" id="tags" placeholder="Tags, separated by commas" aria-label="Tags" hidden>
+<div class="row">
+<button id="rec">● Record audio</button>
+<button id="save" class="main" disabled>Save entry</button>
+</div>
+<div id="status">Opening your journal…</div>
+</section>
+<button id="order">Newest first ↓</button><p></p>
+<div id="list"></div>
+<section class="card" id="backup" hidden>
+<h2>Back up</h2><small>Saves all entries and notes, with photos</small>
+<div class="row"><button id="b-pdf">Save as PDF</button><button id="b-doc">Save as Word</button><button id="b-rec">Save recordings (.zip)</button></div>
+<div id="bstatus" role="status"></div>
+</section>
+</div>
+<div id="cal" hidden>
+<section class="card">
+<div class="bar"><button id="prev" aria-label="Previous month">‹</button><h2 id="month"></h2><button id="next" aria-label="Next month">›</button></div>
+<div class="grid" id="grid"></div>
+</section>
+<div id="dayview"></div>
+</div>
+<div id="notes" hidden>
+<input type="search" id="q" placeholder="Search notes or tags" aria-label="Search notes or tags">
+<div class="chips" id="filters"></div>
+<div id="notelist"></div>
+</div>
+</main>
+<script src="jspdf.umd.min.js"></script>
+<script src="jszip.min.js"></script>
+<script src="docx.js"></script>
+<script src="local.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=d=>d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
+let db,base,assets,photo=null,entries=[],notes=[],mode='home',tagFilter='',stash={},oldest=false,sel=new Date().toDateString(),month=new Date(),blob=null,recorder=null,busy=false;
+const say=t=>$('status').textContent=t;
+const sync=()=>$('save').disabled=busy||!db||!!recorder||!($('text').value.trim()||blob||photo);
+$('today').textContent=fmt(new Date());
+const dkey=()=>mode==='home'?'draft':'draft-note';
+try{$('text').value=localStorage.getItem('draft')||''}catch(e){}
+const parse=t=>[...new Set(t.split(',').map(x=>x.trim().replace(/^#/,'').toLowerCase()).filter(Boolean))].slice(0,10);
+$('text').oninput=()=>{try{localStorage.setItem(dkey(),$('text').value)}catch(e){}sync()};
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e};
+const chunks=()=>db.collection(base+'/audio/chunks');
+
+const shrink=async f=>{
+  const im=await createImageBitmap(f),k=Math.min(1,1400/Math.max(im.width,im.height)),c=el('canvas');
+  c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  return new Promise(ok=>c.toBlob(ok,'image/jpeg',.82));
+};
+let target=null;
+const pick=fn=>{target=fn;$('file').value='';$('file').click()};
+$('file').onchange=async()=>{
+  const f=$('file').files[0];if(!f)return;
+  try{await target(await shrink(f))}catch(e){say('Couldn’t add that photo. Try a JPEG or PNG.')}
+};
+$('addpic').onclick=()=>pick(b=>{photo=b;preview();sync()});
+
+function preview(){
+  const p=$('preview');p.textContent='';
+  if(photo){
+    const i=el('img','','shot');i.src=URL.createObjectURL(photo);i.alt='Selected photo';
+    const x=el('button','Remove photo');x.onclick=()=>{photo=null;preview();sync()};
+    p.append(i,x,el('br'));
+  }
+  if(!blob)return;
+  const a=el('audio');a.controls=true;a.src=URL.createObjectURL(blob);
+  const x=el('button','Remove recording');x.onclick=()=>{blob=null;preview();sync()};
+  p.append(a,x,el('br'));
+}
+
+$('rec').onclick=async()=>{
+  if(recorder){recorder.stop();return}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const parts=[];
+    const r=new MediaRecorder(stream,{audioBitsPerSecond:24000});
+    const limit=setTimeout(()=>r.stop(),600000);
+    r.ondataavailable=e=>parts.push(e.data);
+    r.onstop=()=>{clearTimeout(limit);stream.getTracks().forEach(t=>t.stop());blob=new Blob(parts,{type:r.mimeType});recorder=null;$('rec').textContent='● Record again';say('Recording ready. Save to keep it.');preview();sync()};
+    r.start();recorder=r;$('rec').textContent='■ Stop';say('Recording… (10 minutes max)');sync();
+  }catch(e){say('Couldn’t use the microphone. Check that this page is allowed to use it.')}
+};
+
+const toB64=b=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result.slice(f.result.indexOf(',')+1));f.onerror=no;f.readAsDataURL(b)});
+
+$('save').onclick=async()=>{
+  busy=true;sync();say('Saving…');
+  const id=String(Date.now()),text=$('text').value.trim();
+  try{
+    let n=0,type='';
+    if(blob){
+      const s=await toB64(blob);type=blob.type;
+      for(let i=0;i<s.length;i+=50000,n++)await chunks().doc(id+'-'+n).set({d:s.slice(i,i+50000)});
+    }
+    const pic=photo?(await assets.upload(photo)).id:'';
+    await db.collection(base).doc(id).set({at:Number(id),text,n,type,pic,kind:mode==='home'?'':'note',tags:mode==='home'?[]:parse($('tags').value)});
+    $('text').value='';$('tags').value='';blob=null;photo=null;preview();$('rec').textContent='● Record audio';
+    try{localStorage.removeItem(dkey())}catch(e){}
+    say('Saved.');
+  }catch(e){say('That didn’t save. Your entry is still here, so try again.')}
+  busy=false;sync();
+};
+
+const cards=new Map();
+function card(id,v){
+  const c=el('article','','card'),d=new Date(v.at);
+  const time=d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+  const body=el('div'),row=el('div','','row');
+  const change=el('button',v.pic?'Change photo':'＋ Photo','pick');
+  change.hidden=!assets;
+  change.onclick=()=>pick(async b=>{
+    say('Saving photo…');
+    const pic=(await assets.upload(b)).id;
+    await db.collection(base).doc(id).update({pic});
+    if(v.pic)await assets.delete(v.pic).catch(()=>{});
+    say('');
+  });
+  if(v.pic){
+    const cover=el('button','','cover'),i=el('img');i.src=urls[v.pic];i.alt='';
+    cover.append(i,el('span',fmt(d)+' · '+time));
+    body.hidden=true;cover.onclick=()=>body.hidden=!body.hidden;
+    const top=el('div','','top');top.append(el('small','Tap the photo to open'),change);
+    c.append(top,cover);
+  }else{
+    const top=el('div','','top'),h=el('div');
+    h.append(el('h2',fmt(d)),el('small',time));top.append(h,change);c.append(top);
+  }
+  if(v.text)body.append(el('p',v.text,'text'));
+  body.append(row);c.append(body);
+  if(v.n){
+    const play=el('button','▶ Load recording');
+    play.onclick=async()=>{
+      play.disabled=true;play.textContent='Loading…';
+      try{
+        let s='';
+        for(let i=0;i<v.n;i++)s+=(await chunks().doc(id+'-'+i).get()).data().d;
+        const a=el('audio');a.controls=true;a.src=URL.createObjectURL(new Blob([Uint8Array.from(atob(s),ch=>ch.charCodeAt(0))],{type:v.type}));
+        body.insertBefore(a,row);play.remove();
+      }catch(e){play.disabled=false;play.textContent='Couldn’t load. Try again'}
+    };
+    row.append(play);
+  }
+  const del=el('button','Delete');
+  del.onclick=async()=>{
+    if(del.textContent==='Delete'){del.textContent='Tap again to delete';setTimeout(()=>del.textContent='Delete',4000);return}
+    try{
+      await db.collection(base).doc(id).delete();
+      for(let i=0;i<v.n;i++)await chunks().doc(id+'-'+i).delete();
+      if(v.pic&&assets)await assets.delete(v.pic);
+    }catch(e){say('Couldn’t delete that entry.')}
+  };
+  row.append(del);
+  if(v.kind==='note'){
+    const wrap=el('div'),chips=el('div','','chips');
+    for(const t of v.tags||[]){const b=el('button','#'+t);b.onclick=()=>{tagFilter=t;render()};chips.append(b)}
+    const edit=el('button','Edit tags');
+    edit.onclick=()=>{
+      const i=el('input');i.type='text';i.value=(v.tags||[]).join(', ');i.setAttribute('aria-label','Tags, separated by commas');
+      const ok=el('button','Save tags');
+      ok.onclick=async()=>{ok.disabled=true;try{await db.collection(base).doc(id).update({tags:parse(i.value)});wrap.textContent='';wrap.append(chips)}catch(e){ok.disabled=false;ok.textContent='Didn’t save. Try again'}};
+      wrap.textContent='';wrap.append(i,ok);
+    };
+    chips.append(edit);wrap.append(chips);c.append(wrap);
+  }
+  return c;
+}
+
+function fill(box,list){
+  const want=list.map(e=>{
+    const k=box.id+e.id+e.v.pic+(e.v.tags||[]).join();
+    if(!cards.has(k))cards.set(k,card(e.id,e.v));
+    return cards.get(k);
+  });
+  [...box.children].forEach(n=>{if(!want.includes(n))n.remove()});
+  want.forEach((n,i)=>{if(box.children[i]!==n)box.insertBefore(n,box.children[i]||null)});
+}
+function render(){
+  const all=[...new Set(notes.flatMap(e=>e.v.tags||[]))].sort(),f=$('filters');
+  if(!all.includes(tagFilter))tagFilter='';
+  f.textContent='';
+  for(const t of all){const b=el('button','#'+t,t===tagFilter?'on':'');b.onclick=()=>{tagFilter=t===tagFilter?'':t;render()};f.append(b)}
+  const q=$('q').value.trim().toLowerCase().replace(/^#/,'');
+  const found=notes.filter(e=>(!tagFilter||(e.v.tags||[]).includes(tagFilter))&&(e.v.text+' '+(e.v.tags||[]).join(' ')+' '+fmt(new Date(e.v.at))).toLowerCase().includes(q));
+  fill($('notelist'),found);
+  if(!found.length)$('notelist').append(el('p',notes.length?'No notes match.':'No notes yet.'));
+  fill($('list'),oldest?[...entries].reverse():entries);
+  const y=month.getFullYear(),m=month.getMonth(),g=$('grid');
+  $('month').textContent=month.toLocaleDateString(undefined,{month:'long',year:'numeric'});
+  g.textContent='';
+  for(const w of 'SMTWTFS')g.append(el('small',w));
+  for(let i=new Date(y,m,1).getDay();i;i--)g.append(el('span'));
+  for(let n=1;n<=new Date(y,m+1,0).getDate();n++){
+    const key=new Date(y,m,n).toDateString(),mine=entries.filter(e=>new Date(e.v.at).toDateString()===key);
+    const b=el('button','','day'+(mine.length?' has':'')+(key===sel?' sel':''));
+    const pic=mine.find(e=>e.v.pic);
+    if(pic){const i=el('img');i.src=urls[pic.v.pic];i.alt='';b.append(i)}
+    b.append(el('b',String(n)));b.setAttribute('aria-label',key+(mine.length?', has an entry':''));
+    b.onclick=()=>{sel=key;render()};g.append(b);
+  }
+  const day=entries.filter(e=>new Date(e.v.at).toDateString()===sel);
+  fill($('dayview'),[...day].reverse());
+  if(!day.length)$('dayview').append(el('p','No entry for '+fmt(new Date(sel))+'.'));
+}
+function tab(name){
+  const next=name==='notes'?'note':name==='home'?'home':mode;
+  if(next!==mode){
+    if(recorder||busy){say('Finish recording or saving before switching.');return}
+    stash[mode]={text:$('text').value,tags:$('tags').value,blob,photo};
+    mode=next;
+    let saved='';try{saved=localStorage.getItem(dkey())||''}catch(e){}
+    const d=stash[mode]||{text:saved,tags:'',blob:null,photo:null};
+    $('text').value=d.text;$('tags').value=d.tags;blob=d.blob;photo=d.photo;
+    $('tags').hidden=mode==='home';
+    $('kind').textContent=mode==='home'?'New entry':'New note';
+    $('text').placeholder=mode==='home'?'How was today?':'What’s on your mind?';
+    $(name).prepend($('composer'));
+    $('rec').textContent=blob?'● Record again':'● Record audio';
+    say('');preview();sync();
+  }
+  for(const t of ['home','cal','notes']){$(t).hidden=t!==name;$('t-'+t).className=t===name?'on':''}
+}
+for(const t of ['home','cal','notes'])$('t-'+t).onclick=()=>tab(t);
+$('q').oninput=()=>render();
+$('prev').onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()-1,1);render()};
+$('next').onclick=()=>{month=new Date(month.getFullYear(),month.getMonth()+1,1);render()};
+$('order').onclick=()=>{oldest=!oldest;$('order').textContent=oldest?'Oldest first ↑':'Newest first ↓';render()};
+render();
+
+let downloads;
+const everything=()=>[...entries,...notes].sort((a,b)=>a.v.at-b.v.at);
+const heading=v=>fmt(new Date(v.at))+', '+new Date(v.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})+(v.kind==='note'?' (note)':'');
+const extra=v=>[(v.tags||[]).map(t=>'#'+t).join(' '),v.n?'[Has a recording]':''].filter(Boolean).join('  ');
+async function picture(id){
+  const i=new Image();i.src=urls[id];await i.decode();
+  const c=el('canvas');c.width=i.naturalWidth;c.height=i.naturalHeight;c.getContext('2d').drawImage(i,0,0);
+  return {c,w:c.width,h:c.height};
+}
+async function makePdf(list){
+  const pdf=new jspdf.jsPDF({unit:'px',format:[1240,1754],hotfixes:['px_scaling']});
+  const c=el('canvas');c.width=1240;c.height=1754;const x=c.getContext('2d');
+  let y,pages=0;
+  const clear=()=>{x.fillStyle='#fff';x.fillRect(0,0,1240,1754);y=100};
+  const flush=()=>{if(pages++)pdf.addPage([1240,1754]);pdf.addImage(c.toDataURL('image/jpeg',.85),'JPEG',0,0,1240,1754);clear()};
+  const room=h=>{if(y+h>1654)flush()};
+  const write=(t,size,bold)=>{
+    const font=(bold?'bold ':'')+size+'px Georgia,serif';
+    for(const para of t.split('\n')){
+      let line='';const lines=[];x.font=font;
+      for(const word of para.split(/(\s+)/))for(const part of x.measureText(word).width>1040?[...word]:[word]){
+        if(line&&x.measureText(line+part).width>1040){lines.push(line);line=part.trimStart()}else line+=part;
+      }
+      lines.push(line);
+      for(const l of lines){room(size*1.5);x.font=font;x.fillStyle='#152238';x.textBaseline='top';x.fillText(l,100,y);y+=size*1.5}
+    }
+  };
+  clear();
+  for(const {v} of list){
+    room(150);write(heading(v),34,true);
+    if(v.pic){const i=await picture(v.pic),k=Math.min(1,1040/i.w,700/i.h);room(i.h*k+20);x.drawImage(i.c,100,y,i.w*k,i.h*k);y+=i.h*k+20}
+    if(v.text)write(v.text,28);
+    if(extra(v))write(extra(v),24);
+    y+=50;
+  }
+  flush();return pdf.output('blob');
+}
+async function makeDoc(list){
+  const kids=[];
+  for(const {v} of list){
+    kids.push(new docx.Paragraph({text:heading(v),heading:docx.HeadingLevel.HEADING_2}));
+    if(v.pic){
+      const i=await picture(v.pic),k=Math.min(1,520/i.w,400/i.h);
+      const data=await (await new Promise(ok=>i.c.toBlob(ok,'image/jpeg',.85))).arrayBuffer();
+      kids.push(new docx.Paragraph({children:[new docx.ImageRun({data,transformation:{width:i.w*k,height:i.h*k}})]}));
+    }
+    for(const t of [...(v.text?v.text.split('\n'):[]),extra(v)])kids.push(new docx.Paragraph(t));
+  }
+  return docx.Packer.toBlob(new docx.Document({sections:[{children:kids}]}));
+}
+async function makeZip(list){
+  const zip=new JSZip();
+  for(const {id,v} of list.filter(e=>e.v.n)){
+    let s='';
+    for(let i=0;i<v.n;i++)s+=(await chunks().doc(id+'-'+i).get()).data().d;
+    const d=new Date(v.at),two=n=>String(n).padStart(2,'0');
+    zip.file(`${d.getFullYear()}-${two(d.getMonth()+1)}-${two(d.getDate())}-${id}.${v.type.includes('mp4')?'m4a':'webm'}`,s,{base64:true});
+  }
+  return zip.generateAsync({type:'blob'});
+}
+for(const [btn,ext,make] of [['b-pdf','pdf',makePdf],['b-doc','docx',makeDoc],['b-rec','zip',makeZip]])$(btn).onclick=async()=>{
+  const tell=t=>$('bstatus').textContent=t,list=everything();
+  if(!list.some(e=>ext!=='zip'||e.v.n))return tell('Nothing to back up yet.');
+  $(btn).disabled=true;tell('Preparing your file…');
+  try{
+    const data=await make(list);
+    await downloads.save({filename:'journal-backup-'+new Date().toISOString().slice(0,10)+'.'+ext,data});
+    tell('Backup saved.');
+  }catch(e){tell(e&&e.code==='declined'?'Backup cancelled.':'Couldn’t save the backup. Try again, or open the journal in Safari.')}
+  $(btn).disabled=false;
+};
+
+(async()=>{
+  const off=()=>say('Saving isn’t available here. Open the published page while signed in.');
+  try{
+    const c=window.claude;
+    const d=c&&await c.use('db'),user=c&&await c.use('user');
+    if(!d||!user)return off();
+    assets=await c.use('assets');downloads=await c.use('downloads');$('backup').hidden=!downloads;$('addpic').hidden=!assets;
+    base='data/users/'+await user.id();db=d;say('');sync();
+    db.collection(base).onSnapshot(s=>{
+      const docs=s.docs.map(x=>({id:x.id,v:x.data()})).sort((a,b)=>b.v.at-a.v.at);
+      entries=docs.filter(e=>e.v.kind!=='note');notes=docs.filter(e=>e.v.kind==='note');
+      render();
+    },()=>say('Couldn’t load past entries. Try reopening the page.'));
+  }catch(e){off()}
+})();
+</script>
